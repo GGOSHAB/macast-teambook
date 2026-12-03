@@ -17,7 +17,7 @@ struct Simplex_Steep {
     using VD = vector<DOUBLE>;
     using VVD = vector<VD>;
     using VI = vector<int>;
-    DOUBLE EPS = 1e-12;
+    DOUBLE EPS = 1e-9;
     int m, n;
     VI B, N;
     VVD D;
@@ -57,9 +57,11 @@ struct Simplex_Steep {
             for (int j = 0; j <= n; j++) {
                 if (phase == 2 && N[j] == -1) continue;
                 DOUBLE norm_sq = 0;
-                for (int k = 0; k <= m; k++) norm_sq += D[k][j] * D[k][j];
-                norm_sq = max(norm_sq, EPS);
-                DOUBLE c_val_j = D[x][j] / sqrtl(norm_sq);
+                // SQRT MEAN CHOOSE, SHOULD MAKE LESS ITERATIONS (BUT TLE ON 605C, THE OTHER IS OK)
+                // for (int k = 0; k <= m; k++) norm_sq += D[k][j] * D[k][j];
+                // norm_sq = max(norm_sq, EPS);
+                // DOUBLE c_val_j = D[x][j] / sqrtl(norm_sq);
+                DOUBLE c_val_j = D[x][j];
                 if (s == -1 || c_val_j < c_val ||
                     (c_val == c_val_j && N[j] < N[s])) {
                     s = j;

@@ -18,3 +18,19 @@ struct hasher {
 };
 
 gp_hash_table<int, int, hasher> table;
+
+template <class K, class V>
+using ht =
+    gp_hash_table<K, V, hash<K>, equal_to<K>, direct_mask_range_hashing<>,
+                  linear_probe_fn<>,
+                  hash_standard_resize_policy<hash_exponential_size_policy<>,
+                                              hash_load_check_resize_trigger<>, true>>;
+
+// or ht<int, null_type> g({}, {}, {}, {}, {1 << 16}); size should be power of 2
+
+int main() {
+	ht<int, null_type> g;
+	g.resize(5);
+	cout << g.get_actual_size() << "\n";  // 8
+	cout << g.size() << "\n";             // 0
+}

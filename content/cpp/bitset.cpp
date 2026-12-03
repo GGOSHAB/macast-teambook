@@ -4,4 +4,4 @@
  * Description: bitset
  */
 bs._Find_first()
-bs._Find_next(idx) - returns right after
+bs._Find_next(idx) // returns right after (upper bound, idx < res)
