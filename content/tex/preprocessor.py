@@ -1,14 +1,74 @@
-#!/usr/bin/env python2
+#!/usr/bin/env python3
 # encoding: utf-8
 
-# Source code preprocessor for KACTL build process. Compatible with both Python 2 and 3;
-# currently 2 is used because it has better startup overhead (5% faster builds).
+# Source code preprocessor for KACTL build process.
 # License: CC0
 
 from __future__ import print_function
 import sys
 import getopt
-import subprocess
+import hashlib
+import os
+import re
+
+HEADER_FILE = os.path.join('build', 'header.tmp')
+
+
+def compute_hash(source):
+    # Matches `cpp -dD -P -fpreprocessed | tr -d '[:space:]' | md5sum | cut -c-6`
+    # without requiring GNU cpp / md5sum (works identically on macOS, Linux, Windows).
+    src = source.replace('\r\n', '\n')
+    out = []
+    i = 0
+    n = len(src)
+    while i < n:
+        c = src[i]
+        # C++ raw string literal: R"delim(...)delim"
+        if c == 'R' and i + 1 < n and src[i + 1] == '"' and (i == 0 or not (src[i - 1].isalnum() or src[i - 1] == '_')):
+            j = src.find('(', i + 2)
+            if j != -1:
+                delim = src[i + 2:j]
+                end_seq = ')' + delim + '"'
+                k = src.find(end_seq, j + 1)
+                if k != -1:
+                    out.append(src[i:k + len(end_seq)])
+                    i = k + len(end_seq)
+                    continue
+        # String or character literal (ignoring C++14 numeric digit separators like 1'000'000)
+        if c == '"' or (c == "'" and not (i > 0 and src[i - 1].isalnum() and i + 1 < n and src[i + 1].isalnum())):
+            quote = c
+            j = i + 1
+            while j < n:
+                if src[j] == '\\':
+                    j += 2
+                elif src[j] == quote:
+                    j += 1
+                    break
+                elif src[j] == '\n':
+                    break
+                else:
+                    j += 1
+            out.append(src[i:j])
+            i = j
+            continue
+        # Single-line comment
+        if c == '/' and i + 1 < n and src[i + 1] == '/':
+            j = src.find('\n', i + 2)
+            if j == -1:
+                break
+            i = j + 1
+            continue
+        # Multi-line comment
+        if c == '/' and i + 1 < n and src[i + 1] == '*':
+            j = src.find('*/', i + 2)
+            if j == -1:
+                break
+            i = j + 2
+            continue
+        out.append(c)
+        i += 1
+    cleaned = re.sub(r'[ \t\n\r\f\v]+', '', ''.join(out))
+    return hashlib.md5(cleaned.encode('utf-8')).hexdigest()[:6]
 
 
 def escape(input):
@@ -51,7 +111,10 @@ def ordoescape(input, esc=True):
 def addref(caption, outstream):
     caption = pathescape(caption).strip()
     print(r"\kactlref{%s}" % caption, file=outstream)
-    with open('header.tmp', 'a') as f:
+    header_dir = os.path.dirname(HEADER_FILE)
+    if header_dir and not os.path.exists(header_dir):
+        os.makedirs(header_dir)
+    with open(HEADER_FILE, 'a', encoding='utf-8') as f:
         f.write(caption + "\n")
 
 COMMENT_TYPES = [
@@ -147,11 +210,7 @@ def processwithcomments(caption, instream, outstream, listingslang):
     nsource = nsource.strip()
 
     if listingslang in ['C++', 'Java']:
-        hash_script = 'hash'
-        p = subprocess.Popen(['sh', 'content/contest/%s.sh' % hash_script], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-        hsh, _ = p.communicate(nsource)
-        hsh = hsh.split(None, 1)[0]
-        hsh = hsh + ', '
+        hsh = compute_hash(nsource) + ', '
     else:
         hsh = ''
     # Produce output
@@ -211,7 +270,9 @@ def print_header(data, outstream):
     if not until:
         # Nothing on this page, skip it.
         return
-    with open('header.tmp') as f:
+    if not os.path.exists(HEADER_FILE):
+        return
+    with open(HEADER_FILE, encoding='utf-8') as f:
         lines = [x.strip() for x in f.readlines()]
     if until not in lines:
         # Nothing new on the page.
@@ -228,7 +289,7 @@ def print_header(data, outstream):
     output = r"\hspace{3mm}\textbf{" + output + "}"
     output = "\\fontsize{%d}{%d}" % (font_size, font_size) + output
     print(output, file=outstream)
-    with open('header.tmp', 'w') as f:
+    with open(HEADER_FILE, 'w', encoding='utf-8') as f:
         for line in lines[ind:]:
             f.write(line + "\n")
 
@@ -252,9 +313,9 @@ def main():
                 print("\t --print-header")
                 return
             if option in ("-o", "--output"):
-                outstream = open(value, "w")
+                outstream = open(value, "w", encoding="utf-8")
             if option in ("-i", "--input"):
-                instream = open(value)
+                instream = open(value, encoding="utf-8")
                 if language == None:
                     language = getlang(value)
                 if caption == None:
